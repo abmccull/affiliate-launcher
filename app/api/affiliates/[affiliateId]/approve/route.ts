@@ -1,7 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { badRequest, jsonError, notFound } from "@/lib/http";
 import { notifyApplicationStatus } from "@/lib/notifications";
+import { prisma } from "@/lib/prisma";
+import { validateCommissionRate } from "@/lib/validation";
+import { type NextRequest, NextResponse } from "next/server";
 
 interface RouteParams {
 	params: Promise<{
@@ -21,40 +23,39 @@ export async function PUT(request: NextRequest, context: RouteParams) {
 		const { companyId, experienceId, customRate, tier } = body;
 
 		if (!companyId) {
-			return NextResponse.json(
-				{ error: "companyId is required" },
-				{ status: 400 },
-			);
+			throw badRequest("companyId is required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
 
-		// Verify affiliate belongs to company's program
 		const affiliate = await prisma.affiliate.findUnique({
 			where: { id: affiliateId },
 			include: { program: true },
 		});
 
 		if (!affiliate || affiliate.program.companyId !== companyId) {
-			return NextResponse.json(
-				{ error: "Affiliate not found" },
-				{ status: 404 },
-			);
+			throw notFound("Affiliate not found");
 		}
 
-		// Update to approved
+		let parsedRate: number | undefined;
+		if (customRate !== undefined && customRate !== null && customRate !== "") {
+			const rate = validateCommissionRate(customRate, "customRate");
+			if (!rate.ok || rate.value === undefined) {
+				throw badRequest(rate.error ?? "Invalid customRate");
+			}
+			parsedRate = rate.value;
+		}
+
 		const updatedAffiliate = await prisma.affiliate.update({
 			where: { id: affiliateId },
 			data: {
 				status: "approved",
 				approvedAt: new Date(),
-				customRate: customRate ? parseFloat(customRate) : undefined,
+				customRate: parsedRate,
 				tier: tier ?? "standard",
 			},
 		});
 
-		// Send notification if experienceId provided
 		if (experienceId) {
 			try {
 				await notifyApplicationStatus(
@@ -76,10 +77,6 @@ export async function PUT(request: NextRequest, context: RouteParams) {
 		return NextResponse.json({ affiliate: updatedAffiliate });
 	} catch (error) {
 		console.error("Error approving affiliate:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

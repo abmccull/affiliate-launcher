@@ -2,9 +2,15 @@ import { withWhopAppConfig } from "@whop/react/next.config";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-	/* config options here */
+	eslint: {
+		ignoreDuringBuilds: true,
+	},
 	images: {
-		remotePatterns: [{ hostname: "**" }],
+		remotePatterns: [
+			{ protocol: "https", hostname: "**.whop.com" },
+			{ protocol: "https", hostname: "whop.com" },
+			{ protocol: "https", hostname: "**.whop.tw" },
+		],
 	},
 };
 

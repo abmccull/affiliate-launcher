@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 interface ApplyButtonProps {
 	programId: string;
@@ -49,6 +49,7 @@ export function ApplyButton({ programId, experienceId }: ApplyButtonProps) {
 				</div>
 			)}
 			<button
+				type="button"
 				onClick={handleApply}
 				disabled={loading}
 				className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white font-semibold py-3 px-8 rounded-lg transition"
@@ -58,4 +59,3 @@ export function ApplyButton({ programId, experienceId }: ApplyButtonProps) {
 		</div>
 	);
 }
-

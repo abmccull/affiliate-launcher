@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { badRequest, jsonError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { requireProgramForCompany } from "@/lib/scope";
+import { type NextRequest, NextResponse } from "next/server";
 
 /**
  * GET /api/payouts?programId={programId}&companyId={companyId}
@@ -14,14 +16,11 @@ export async function GET(request: NextRequest) {
 		const companyId = searchParams.get("companyId");
 
 		if (!programId || !companyId) {
-			return NextResponse.json(
-				{ error: "programId and companyId are required" },
-				{ status: 400 },
-			);
+			throw badRequest("programId and companyId are required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
+		await requireProgramForCompany(programId, companyId);
 
 		const batches = await prisma.payoutBatch.findMany({
 			where: { programId },
@@ -32,10 +31,6 @@ export async function GET(request: NextRequest) {
 		return NextResponse.json({ batches });
 	} catch (error) {
 		console.error("Error fetching payouts:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

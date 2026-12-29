@@ -1,288 +1,175 @@
-# Affiliate Launcher - Whop App
+# Affiliate Launcher
 
-Complete affiliate program management solution for Whop creators. Launch your affiliate program in under 10 minutes with full automation for offers, applications, creatives, earnings tracking, and payouts.
+Affiliate Launcher is a [Whop](https://whop.com) app for running an affiliate program inside a Whop company. Creators configure commissions, publish offers, review applications, share creatives, inspect earnings, and process payouts. Members apply from an experience and, after approval, can view offers, download creatives, and see their own earnings.
 
-## Features
+This README is for developers working on the codebase.
 
-- ✅ **Program Setup** - Configure commission rates, payout frequency, and cookie windows
-- ✅ **Custom Offers** - Create public, invite-only, or private affiliate offers
-- ✅ **Affiliate Management** - Approve/reject applications, set custom rates and tiers
-- ✅ **Creative Assets** - Upload and manage marketing materials for affiliates
-- ✅ **Earnings Tracking** - Real-time tracking of clicks, conversions, and commissions
-- ✅ **One-Click Payouts** - Process batch payouts via Whop's payment system
-- ✅ **Push Notifications** - Auto-notify affiliates about offers, creatives, and payouts
-- ✅ **Dashboard View** - Creator dashboard for program management
-- ✅ **Experience View** - Affiliate portal for members
-- ✅ **Discover View** - Public marketing page
+## What is in the repo
 
-## Tech Stack
+| Path | Purpose |
+| --- | --- |
+| `app/dashboard/[companyId]` | Creator admin UI |
+| `app/experiences/[experienceId]` | Affiliate portal UI |
+| `app/discover` | Public marketing page |
+| `app/api` | Authenticated JSON routes and Whop webhooks |
+| `lib/` | Access control, Prisma, Whop SDK, earnings/payout math, validation |
+| `prisma/schema.prisma` | Database schema |
+| `prisma/migrations` | SQL migrations |
+| `tests/` | Unit tests for core logic |
+| `docs/AUDIT-2026-12.md` | December 2026 health audit |
 
-- **Framework**: Next.js 15 with App Router
-- **Database**: PostgreSQL with Prisma ORM
-- **Styling**: Tailwind CSS
-- **SDK**: @whop/api for Whop integration
-- **Deployment**: Vercel
+## Requirements
 
-## Getting Started
+- Node.js 22.x (Whop packages declare `22.x`; newer Node versions usually install with engine warnings)
+- npm (this repo has a `package-lock.json`; `package.json` still lists pnpm as `packageManager`)
+- PostgreSQL
+- A Whop developer app and API credentials
 
-### Prerequisites
+## Local setup
 
-- Node.js 18+ (22+ recommended)
-- PostgreSQL database
-- Whop account and app credentials
+1. Clone the repository and install dependencies:
 
-### Installation
-
-1. Clone the repository:
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/abmccull/affiliate-launcher.git
 cd affiliate-launcher
+npm ci
 ```
 
-2. Install dependencies:
+`postinstall` runs `prisma generate`.
+
+2. Copy the example env file and fill in real values:
+
 ```bash
-npm install
+cp .env.example .env.local
 ```
 
-3. Set up environment variables:
-
-Create a `.env.local` file in the root directory:
+Required variables:
 
 ```env
-# Whop Configuration
-WHOP_API_KEY=your_whop_api_key
-NEXT_PUBLIC_WHOP_APP_ID=your_app_id
-
-# Database
+WHOP_API_KEY=
+WHOP_WEBHOOK_SECRET=
+NEXT_PUBLIC_WHOP_APP_ID=
 DATABASE_URL=postgresql://user:password@localhost:5432/affiliate_launcher
-
-# Webhook Secret
-WHOP_WEBHOOK_SECRET=your_webhook_secret
-
-# Optional: Access Pass Plan ID (for Pro tier)
-NEXT_PUBLIC_PRO_PLAN_ID=plan_pro
 ```
 
-4. Run database migrations:
-```bash
-npx prisma migrate dev
+Optional values used by the original Whop template:
+
+```env
+NEXT_PUBLIC_WHOP_AGENT_USER_ID=
+NEXT_PUBLIC_WHOP_COMPANY_ID=
 ```
 
-5. Generate Prisma client:
-```bash
-npx prisma generate
-```
+Get Whop credentials from the [developer dashboard](https://whop.com/dashboard/developer/). Do not commit `.env.local`.
 
-6. Start the development server:
-```bash
-npm run dev
-```
-
-Visit `http://localhost:3000`
-
-## Whop Dashboard Configuration
-
-### 1. App Settings
-
-Go to https://whop.com/dashboard/developer/ and configure:
-
-- **App Name**: Affiliate Launcher
-- **Description**: Complete affiliate program management solution
-- **Base URL**: Your deployment URL (e.g., https://your-app.vercel.app)
-
-### 2. Hosting Configuration
-
-Set up the following paths in the Hosting section:
-
-- **Dashboard View**: `/dashboard/[companyId]/[restPath]`
-- **Experience View**: `/experiences/[experienceId]/[restPath]`
-- **Discover View**: `/discover`
-
-### 3. Webhooks
-
-Create a webhook endpoint:
-
-- **URL**: `https://your-app.vercel.app/api/webhooks`
-- **Events**: `payment.succeeded`
-- Copy the webhook secret to your `.env.local`
-
-### 4. Permissions
-
-Request the following permissions:
-
-- `member:basic:read` - View affiliate information
-- `payment:read` - View earnings and commissions
-- `payment:write` - Process payouts to affiliates
-
-## Database Schema
-
-The app uses the following main tables:
-
-- **Program** - Affiliate program configuration per company
-- **Offer** - Individual affiliate offers/campaigns
-- **Affiliate** - User applications and affiliate records
-- **Creative** - Marketing assets for affiliates
-- **EarningsEvent** - Track clicks, conversions, and payouts
-- **PayoutBatch** - Batch payout processing records
-
-## API Routes
-
-### Programs
-- `GET /api/programs?companyId={id}` - Get program
-- `POST /api/programs` - Create/update program
-
-### Offers
-- `GET /api/offers?programId={id}&companyId={id}` - List offers
-- `POST /api/offers` - Create offer
-- `GET /api/offers/[offerId]` - Get offer details
-- `PUT /api/offers/[offerId]` - Update offer (includes publish)
-- `DELETE /api/offers/[offerId]` - Delete offer
-
-### Affiliates
-- `GET /api/affiliates?programId={id}&companyId={id}` - List affiliates
-- `POST /api/affiliates/apply` - Apply to program
-- `GET /api/affiliates/[affiliateId]` - Get affiliate details
-- `PUT /api/affiliates/[affiliateId]` - Update affiliate (rates, tiers)
-- `PUT /api/affiliates/[affiliateId]/approve` - Approve application
-- `PUT /api/affiliates/[affiliateId]/reject` - Reject application
-- `GET /api/affiliates/me/earnings` - Get current user's earnings
-
-### Creatives
-- `GET /api/creatives?offerId={id}&companyId={id}` - List creatives
-- `POST /api/creatives/upload` - Upload creative (multipart/form-data)
-- `DELETE /api/creatives/[creativeId]` - Delete creative
-
-### Earnings & Payouts
-- `GET /api/earnings?programId={id}&companyId={id}` - Get aggregated earnings
-- `GET /api/payouts?programId={id}&companyId={id}` - Get payout history
-- `POST /api/payouts/process` - Process batch payouts
-
-### Webhooks
-- `POST /api/webhooks` - Handle Whop webhooks
-
-## Notifications
-
-The app automatically sends push notifications for:
-
-- **New Offer Published** - Notifies all experience members
-- **New Creative Added** - Notifies all affiliates
-- **Application Approved/Rejected** - Notifies specific affiliate
-- **Payout Processed** - Notifies affiliate with amount
-- **Milestone Reached** - Notifies company admins
-
-All notifications include deep links to relevant sections of the app.
-
-## Deployment
-
-### Vercel (Recommended)
-
-1. Push your code to GitHub
-2. Import project in Vercel
-3. Add environment variables
-4. Deploy
-
-### Database Setup
-
-Use Vercel Postgres or any PostgreSQL provider:
+3. Apply migrations to your local database:
 
 ```bash
-# After deploying, run migrations
 npx prisma migrate deploy
 ```
 
-### Post-Deployment
+Use `npx prisma migrate dev` only against a local database when you are creating a new migration.
 
-1. Update Whop dashboard with production URLs
-2. Configure webhook endpoint
-3. Test end-to-end flow:
-   - Create program
-   - Publish offer
-   - Apply as affiliate
-   - Process payout
-
-## Development
-
-### Running Locally
+4. Start the development server:
 
 ```bash
 npm run dev
 ```
 
-### Database Management
+`npm run dev` starts the Whop proxy in front of Next.js. Open the app through the Whop developer flow rather than assuming every route works as a standalone site.
+
+## Useful commands
 
 ```bash
-# Create a new migration
-npx prisma migrate dev --name migration_name
-
-# Reset database (WARNING: deletes all data)
-npx prisma migrate reset
-
-# Open Prisma Studio
-npx prisma studio
+npx biome check .                 # lint and format check
+npx tsc --noEmit                  # typecheck
+node --experimental-strip-types --import ./tests/register.mjs --test tests/*.test.ts
+npm run build                     # production build
+npx prisma studio                 # inspect local data
 ```
 
-### Testing
+`npm run lint` still points at `next lint`. This project is linted with Biome; ESLint is not configured. Prefer `npx biome check .` until `package.json` scripts are updated. GitHub Actions uses that Biome command.
 
-```bash
-# Run linting
-npm run lint
+## Application structure
 
-# Type check
-npx tsc --noEmit
-```
+### Views
 
-## Project Structure
+- Dashboard routes require a Whop company admin token.
+- Experience routes require access to the experience. Creative, offer, and earnings pages also require an approved affiliate record.
+- `/discover` is public marketing copy. Treat pricing and trial text there as product copy that still needs a human check against the live listing.
 
-```
-affiliate-launcher/
-├── app/
-│   ├── api/              # API routes
-│   ├── dashboard/        # Creator dashboard pages
-│   ├── experiences/      # Affiliate portal pages
-│   ├── discover/         # Public marketing page
-│   └── layout.tsx        # Root layout
-├── lib/
-│   ├── whop-sdk.ts      # Whop SDK configuration
-│   ├── prisma.ts        # Prisma client
-│   ├── access.ts        # Access control helpers
-│   └── notifications.ts  # Notification helpers
-├── prisma/
-│   └── schema.prisma    # Database schema
-└── components/          # Shared React components
-```
+### API routes
 
-## Pricing
+All `/api` routes except `/api/webhooks` expect a Whop user token.
 
-- **Pro Plan** ($29/mo): Everything you need to scale
-  - Unlimited offers & affiliates
-  - One-click batch payouts
-  - Real-time analytics dashboard
-  - Custom commission rates
-  - Creative asset library
-  - Email support
-  - **7-day free trial** - No credit card required
+Creator admin routes also require `companyId` and confirm that programs, offers, affiliates, and creatives belong to that company.
 
-## Support
+| Method | Path | Role |
+| --- | --- | --- |
+| `GET`/`POST` | `/api/programs` | Read or upsert the company program |
+| `GET`/`POST` | `/api/offers` | List or create offers |
+| `GET`/`PUT`/`DELETE` | `/api/offers/[offerId]` | Read, update, or delete an offer |
+| `GET` | `/api/affiliates` | List affiliates |
+| `POST` | `/api/affiliates/apply` | Member application |
+| `GET`/`PUT` | `/api/affiliates/[affiliateId]` | Affiliate detail or custom rate |
+| `PUT` | `/api/affiliates/[affiliateId]/approve` | Approve an application |
+| `PUT` | `/api/affiliates/[affiliateId]/reject` | Reject an application |
+| `GET` | `/api/affiliates/me/earnings` | Current member earnings |
+| `GET` | `/api/creatives` | List creatives for an offer or program |
+| `POST` | `/api/creatives/upload` | Upload a creative through Whop attachments |
+| `DELETE` | `/api/creatives/[creativeId]` | Delete a creative |
+| `GET` | `/api/earnings` | Program earnings rollup |
+| `GET` | `/api/payouts` | Payout batch history |
+| `POST` | `/api/payouts/process` | Pay selected affiliates through Whop |
+| `POST` | `/api/webhooks` | Whop webhook receiver |
 
-For issues or questions:
-- Create an issue on GitHub
-- Contact support@yourdomain.com
-- Join our Discord community
+Pending earnings are conversions minus recorded payouts. Payout processing only pays approved affiliates that belong to the requested program.
 
-## License
+### Data model
 
-MIT License - see LICENSE file for details
+- `Program` — one affiliate program per company
+- `Offer` — campaign with visibility, dates, and optional rate override
+- `Affiliate` — application and membership record, unique per program and user
+- `Creative` — asset metadata and URL
+- `EarningsEvent` — `click`, `conversion`, or `payout`
+- `PayoutBatch` — batch payout attempt and result payload
 
-## Roadmap
+## Whop app configuration
 
-### v1.1
-- Batch payout scheduling
-- Advanced analytics dashboard
-- CSV export for reports
-- Email notifications
+In the Whop developer dashboard, set:
 
-### v2.0
-- Multi-company dashboard
-- Milestone automations
-- API webhooks for external integrations
-- Custom branded affiliate portals
+- Dashboard path: `/dashboard/[companyId]/[restPath]`
+- Experience path: `/experiences/[experienceId]/[restPath]`
+- Discover path: `/discover`
+- Webhook URL: `https://<your-host>/api/webhooks`
+- Webhook event used by the current handler: `payment.succeeded`
+
+The webhook handler validates the signature and logs payment events. It does not yet write conversion rows.
+
+Permissions the app expects:
+
+- `member:basic:read`
+- `payment:read`
+- `payment:write`
+
+## Continuous integration
+
+`.github/workflows/ci.yml` installs dependencies, runs Biome, typechecks, runs unit tests, and builds the app.
+
+`.github/workflows/deploy.yml` still contains a production migration job that runs only on pushes to `main`. Its pull-request check lints with Biome and builds with placeholder environment variables. This repository's health pass did not run production migrations.
+
+A production build can complete without `NEXT_PUBLIC_WHOP_APP_ID`. Dashboard and experience pages still need the real Whop credentials at runtime.
+
+## Current limitations
+
+- Affiliate link clicks and payment conversions are not automatically attributed yet.
+- Webhook payment handling is log-only.
+- Earnings queries load events into memory and are aimed at small programs.
+- Next.js `15.3.2` on `main` is outdated and has published security advisories. Dependency upgrades that touch `package.json` / `package-lock.json` are tracked separately from this README; see `docs/AUDIT-2026-12.md`.
+- There is no seed script, even though `package.json` still defines `db:seed`.
+
+## Further reading
+
+- `docs/AUDIT-2026-12.md` — ranked health findings
+- `DEPLOYMENT.md` — older Vercel deployment notes
+- `TESTING_GUIDE.md` — manual Whop test plan
+- `QUICK_START.md` — older setup notes; prefer this README for local development

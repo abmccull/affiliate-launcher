@@ -1,5 +1,5 @@
-import { whopSdk } from "@/lib/whop-sdk";
 import { prisma } from "@/lib/prisma";
+import { whopSdk } from "@/lib/whop-sdk";
 import { headers } from "next/headers";
 import Link from "next/link";
 
@@ -119,7 +119,9 @@ export default async function OffersPage({
 									</div>
 									<div>
 										<span className="text-gray-500">Creatives:</span>{" "}
-										<span className="font-medium">{offer._count.creatives}</span>
+										<span className="font-medium">
+											{offer._count.creatives}
+										</span>
 									</div>
 								</div>
 							</Link>
@@ -130,4 +132,3 @@ export default async function OffersPage({
 		</div>
 	);
 }
-

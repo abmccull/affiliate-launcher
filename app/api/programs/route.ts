@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { badRequest, jsonError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { validateProgramInput } from "@/lib/validation";
+import { type NextRequest, NextResponse } from "next/server";
 
 /**
  * GET /api/programs?companyId={companyId}
@@ -13,13 +15,9 @@ export async function GET(request: NextRequest) {
 		const companyId = searchParams.get("companyId");
 
 		if (!companyId) {
-			return NextResponse.json(
-				{ error: "companyId is required" },
-				{ status: 400 },
-			);
+			throw badRequest("companyId is required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
 
 		const program = await prisma.program.findUnique({
@@ -37,10 +35,7 @@ export async function GET(request: NextRequest) {
 		return NextResponse.json({ program });
 	} catch (error) {
 		console.error("Error fetching program:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
 
@@ -52,40 +47,34 @@ export async function POST(request: NextRequest) {
 	try {
 		const { userId } = await verifyUserFromHeaders(request.headers);
 		const body = await request.json();
-		const { companyId, defaultRate, payoutFrequency, cookieWindow, status } =
-			body;
+		const parsed = validateProgramInput(body);
 
-		if (!companyId || defaultRate === undefined || !payoutFrequency) {
-			return NextResponse.json(
-				{
-					error: "companyId, defaultRate, and payoutFrequency are required",
-				},
-				{ status: 400 },
-			);
+		if (!parsed.ok || !parsed.value) {
+			throw badRequest(parsed.error ?? "Invalid program input");
 		}
 
-		// Check admin access
+		const { companyId, defaultRate, payoutFrequency, cookieWindow, status } =
+			parsed.value;
+
 		await requireCompanyAdmin(companyId, userId);
 
-		// Upsert program
 		const program = await prisma.program.upsert({
 			where: { companyId },
 			update: {
 				defaultRate,
 				payoutFrequency,
-				cookieWindow: cookieWindow ?? 30,
-				status: status ?? "active",
+				cookieWindow,
+				status,
 			},
 			create: {
 				companyId,
 				defaultRate,
 				payoutFrequency,
-				cookieWindow: cookieWindow ?? 30,
-				status: status ?? "active",
+				cookieWindow,
+				status,
 			},
 		});
 
-		// Log telemetry
 		console.log("[TELEMETRY] program_created", {
 			programId: program.id,
 			companyId,
@@ -95,10 +84,6 @@ export async function POST(request: NextRequest) {
 		return NextResponse.json({ program }, { status: 200 });
 	} catch (error) {
 		console.error("Error creating/updating program:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

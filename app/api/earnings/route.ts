@@ -1,6 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { summarizeEarnings } from "@/lib/earnings";
+import { badRequest, jsonError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { requireProgramForCompany } from "@/lib/scope";
+import { type NextRequest, NextResponse } from "next/server";
 
 /**
  * GET /api/earnings?programId={programId}&companyId={companyId}
@@ -12,19 +15,15 @@ export async function GET(request: NextRequest) {
 		const { searchParams } = new URL(request.url);
 		const programId = searchParams.get("programId");
 		const companyId = searchParams.get("companyId");
-		const status = searchParams.get("status"); // "pending" or "paid"
+		const status = searchParams.get("status");
 
 		if (!programId || !companyId) {
-			return NextResponse.json(
-				{ error: "programId and companyId are required" },
-				{ status: 400 },
-			);
+			throw badRequest("programId and companyId are required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
+		await requireProgramForCompany(programId, companyId);
 
-		// Get affiliates for the program
 		const affiliates = await prisma.affiliate.findMany({
 			where: { programId },
 			include: {
@@ -38,38 +37,23 @@ export async function GET(request: NextRequest) {
 			},
 		});
 
-		// Aggregate earnings by affiliate
 		const earningsByAffiliate = affiliates.map((affiliate) => {
-			const clicks = affiliate.earningsEvents.filter(
-				(e) => e.type === "click",
-			).length;
-			const conversions = affiliate.earningsEvents.filter(
-				(e) => e.type === "conversion",
-			).length;
-			const pendingAmount = affiliate.earningsEvents
-				.filter((e) => e.type === "conversion")
-				.reduce((sum, e) => sum + e.amount, 0);
-			const paidAmount = affiliate.earningsEvents
-				.filter((e) => e.type === "payout")
-				.reduce((sum, e) => sum + e.amount, 0);
-
+			const totals = summarizeEarnings(affiliate.earningsEvents);
 			return {
 				affiliateId: affiliate.id,
 				userId: affiliate.userId,
 				status: affiliate.status,
 				tier: affiliate.tier,
-				clicks,
-				conversions,
-				pendingAmount,
-				paidAmount,
-				totalAmount: pendingAmount + paidAmount,
+				clicks: totals.clicks,
+				conversions: totals.conversionsCount,
+				pendingAmount: totals.pendingAmount,
+				paidAmount: totals.paidAmount,
+				totalAmount: totals.totalEarned,
 			};
 		});
 
-		// Sort by total earnings
 		earningsByAffiliate.sort((a, b) => b.totalAmount - a.totalAmount);
 
-		// Calculate totals
 		const totals = {
 			totalAffiliates: affiliates.length,
 			totalClicks: earningsByAffiliate.reduce((sum, a) => sum + a.clicks, 0),
@@ -81,10 +65,7 @@ export async function GET(request: NextRequest) {
 				(sum, a) => sum + a.pendingAmount,
 				0,
 			),
-			totalPaid: earningsByAffiliate.reduce(
-				(sum, a) => sum + a.paidAmount,
-				0,
-			),
+			totalPaid: earningsByAffiliate.reduce((sum, a) => sum + a.paidAmount, 0),
 		};
 
 		return NextResponse.json({
@@ -93,10 +74,6 @@ export async function GET(request: NextRequest) {
 		});
 	} catch (error) {
 		console.error("Error fetching earnings:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

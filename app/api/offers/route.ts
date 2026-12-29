@@ -1,6 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { badRequest, jsonError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { requireProgramForCompany } from "@/lib/scope";
+import {
+	parseOptionalDate,
+	validateCommissionRate,
+	validateNonEmptyString,
+	validateOfferVisibility,
+} from "@/lib/validation";
+import { type NextRequest, NextResponse } from "next/server";
 
 /**
  * GET /api/offers?programId={programId}&companyId={companyId}
@@ -15,22 +23,17 @@ export async function GET(request: NextRequest) {
 		const visibility = searchParams.get("visibility");
 
 		if (!programId || !companyId) {
-			return NextResponse.json(
-				{ error: "programId and companyId are required" },
-				{ status: 400 },
-			);
+			throw badRequest("programId and companyId are required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
-
-		const where: any = { programId };
-		if (visibility) {
-			where.visibility = visibility;
-		}
+		await requireProgramForCompany(programId, companyId);
 
 		const offers = await prisma.offer.findMany({
-			where,
+			where: {
+				programId,
+				...(visibility ? { visibility } : {}),
+			},
 			include: {
 				_count: {
 					select: {
@@ -44,10 +47,7 @@ export async function GET(request: NextRequest) {
 		return NextResponse.json({ offers });
 	} catch (error) {
 		console.error("Error fetching offers:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
 
@@ -72,43 +72,61 @@ export async function POST(request: NextRequest) {
 			rateOverride,
 		} = body;
 
-		if (!programId || !companyId || !name || !description) {
-			return NextResponse.json(
-				{ error: "programId, companyId, name, and description are required" },
-				{ status: 400 },
-			);
+		if (!programId || !companyId) {
+			throw badRequest("programId and companyId are required");
 		}
 
-		// Check admin access
+		const parsedName = validateNonEmptyString(name, "name", 200);
+		const parsedDescription = validateNonEmptyString(
+			description,
+			"description",
+			5000,
+		);
+		if (!parsedName.ok || !parsedName.value) {
+			throw badRequest(parsedName.error ?? "name is required");
+		}
+		if (!parsedDescription.ok || !parsedDescription.value) {
+			throw badRequest(parsedDescription.error ?? "description is required");
+		}
+
 		await requireCompanyAdmin(companyId, userId);
+		await requireProgramForCompany(programId, companyId);
 
-		// Verify program exists and belongs to company
-		const program = await prisma.program.findUnique({
-			where: { id: programId },
-		});
+		let parsedRate: number | null = null;
+		if (
+			rateOverride !== undefined &&
+			rateOverride !== null &&
+			rateOverride !== ""
+		) {
+			const rate = validateCommissionRate(rateOverride, "rateOverride");
+			if (!rate.ok || rate.value === undefined) {
+				throw badRequest(rate.error ?? "Invalid rateOverride");
+			}
+			parsedRate = rate.value;
+		}
 
-		if (!program || program.companyId !== companyId) {
-			return NextResponse.json(
-				{ error: "Invalid program or company" },
-				{ status: 400 },
-			);
+		const parsedVisibility =
+			visibility === undefined
+				? { ok: true as const, value: "public" as const }
+				: validateOfferVisibility(visibility);
+		if (!parsedVisibility.ok || !parsedVisibility.value) {
+			throw badRequest(parsedVisibility.error ?? "Invalid visibility");
 		}
 
 		const offer = await prisma.offer.create({
 			data: {
 				programId,
-				experienceId,
-				name,
-				description,
-				terms,
-				visibility: visibility ?? "public",
-				startAt: startAt ? new Date(startAt) : null,
-				endAt: endAt ? new Date(endAt) : null,
-				rateOverride: rateOverride ? parseFloat(rateOverride) : null,
+				experienceId: experienceId || null,
+				name: parsedName.value,
+				description: parsedDescription.value,
+				terms: typeof terms === "string" ? terms : null,
+				visibility: parsedVisibility.value,
+				startAt: parseOptionalDate(startAt) ?? null,
+				endAt: parseOptionalDate(endAt) ?? null,
+				rateOverride: parsedRate,
 			},
 		});
 
-		// Log telemetry
 		console.log("[TELEMETRY] offer_created", {
 			offerId: offer.id,
 			programId,
@@ -118,10 +136,6 @@ export async function POST(request: NextRequest) {
 		return NextResponse.json({ offer }, { status: 201 });
 	} catch (error) {
 		console.error("Error creating offer:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

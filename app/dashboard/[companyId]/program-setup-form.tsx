@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 interface Program {
 	id: string;
@@ -84,7 +84,10 @@ export function ProgramSetupForm({
 					step="0.1"
 					value={formData.defaultRate}
 					onChange={(e) =>
-						setFormData({ ...formData, defaultRate: parseFloat(e.target.value) })
+						setFormData({
+							...formData,
+							defaultRate: Number.parseFloat(e.target.value),
+						})
 					}
 					className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
 					required
@@ -129,7 +132,10 @@ export function ProgramSetupForm({
 					max="365"
 					value={formData.cookieWindow}
 					onChange={(e) =>
-						setFormData({ ...formData, cookieWindow: parseInt(e.target.value) })
+						setFormData({
+							...formData,
+							cookieWindow: Number.parseInt(e.target.value),
+						})
 					}
 					className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
 					required
@@ -177,4 +183,3 @@ export function ProgramSetupForm({
 		</form>
 	);
 }
-

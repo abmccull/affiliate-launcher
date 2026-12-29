@@ -1,22 +1,30 @@
+import { getWebhookSecret } from "@/lib/env";
 import { waitUntil } from "@vercel/functions";
 import { makeWebhookValidator } from "@whop/api";
 import type { NextRequest } from "next/server";
 
-const validateWebhook = makeWebhookValidator({
-	webhookSecret: process.env.WHOP_WEBHOOK_SECRET ?? "fallback",
-});
-
 export async function POST(request: NextRequest): Promise<Response> {
+	const webhookSecret = getWebhookSecret();
+	if (!webhookSecret) {
+		console.error("[WEBHOOK] WHOP_WEBHOOK_SECRET is not configured");
+		return new Response("Webhook secret is not configured", { status: 500 });
+	}
+
+	const validateWebhook = makeWebhookValidator({ webhookSecret });
+
 	try {
-		// Validate the webhook to ensure it's from Whop
 		const webhookData = await validateWebhook(request);
 
-		// Handle the webhook event
 		if (webhookData.action === "payment.succeeded") {
-			const { id, final_amount, amount_after_fees, currency, user_id, metadata } =
-				webhookData.data;
+			const {
+				id,
+				final_amount,
+				amount_after_fees,
+				currency,
+				user_id,
+				metadata,
+			} = webhookData.data;
 
-			// Log payment success
 			console.log("[WEBHOOK] payment.succeeded", {
 				paymentId: id,
 				userId: user_id,
@@ -25,7 +33,6 @@ export async function POST(request: NextRequest): Promise<Response> {
 				metadata,
 			});
 
-			// Use waitUntil to run async handlers without blocking response
 			waitUntil(
 				handlePaymentSucceeded(
 					id,
@@ -38,18 +45,16 @@ export async function POST(request: NextRequest): Promise<Response> {
 			);
 		}
 
-		// Return 2xx quickly to avoid webhook retries
 		return new Response("OK", { status: 200 });
 	} catch (error) {
 		console.error("[WEBHOOK] Error processing webhook:", error);
-		// Still return 200 to prevent retries if validation failed
-		return new Response("OK", { status: 200 });
+		return new Response("Invalid webhook", { status: 401 });
 	}
 }
 
 /**
  * Handle payment.succeeded webhook
- * This can be used for app subscription validation, affiliate tracking, etc.
+ * Conversion tracking is not implemented yet; events are logged only.
  */
 async function handlePaymentSucceeded(
 	paymentId: string,
@@ -57,30 +62,29 @@ async function handlePaymentSucceeded(
 	amount: number,
 	currency: string,
 	amountAfterFees: number | null | undefined,
-	metadata: any,
+	metadata: unknown,
 ) {
 	try {
-		// If metadata contains experienceId or offerId, this might be an affiliate-driven sale
-		if (metadata?.experienceId) {
+		const payload =
+			metadata && typeof metadata === "object"
+				? (metadata as Record<string, unknown>)
+				: {};
+
+		if (typeof payload.experienceId === "string") {
 			console.log("[WEBHOOK] Affiliate-driven payment detected", {
 				paymentId,
-				experienceId: metadata.experienceId,
-				offerId: metadata.offerId,
+				experienceId: payload.experienceId,
+				offerId: payload.offerId,
 			});
-
-			// TODO: Track conversion event for affiliate
-			// This would create an EarningsEvent with type "conversion"
 		}
 
-		// For app subscription payments (Access Pass purchases)
-		if (metadata?.accessPassId) {
+		if (typeof payload.accessPassId === "string") {
 			console.log("[WEBHOOK] App subscription payment", {
 				paymentId,
 				userId,
-				accessPassId: metadata.accessPassId,
+				accessPassId: payload.accessPassId,
+				amountAfterFees,
 			});
-
-			// TODO: Grant/extend app access based on subscription
 		}
 
 		console.log("[WEBHOOK] Payment processed successfully", { paymentId });

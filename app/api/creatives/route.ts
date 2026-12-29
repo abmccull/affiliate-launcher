@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { badRequest, jsonError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { requireOfferForCompany, requireProgramForCompany } from "@/lib/scope";
+import { type NextRequest, NextResponse } from "next/server";
 
 /**
  * GET /api/creatives?offerId={offerId}&companyId={companyId}
@@ -15,29 +17,30 @@ export async function GET(request: NextRequest) {
 		const programId = searchParams.get("programId");
 
 		if (!companyId) {
-			return NextResponse.json(
-				{ error: "companyId is required" },
-				{ status: 400 },
-			);
+			throw badRequest("companyId is required");
 		}
 
-		// Check admin access
+		if (!offerId && !programId) {
+			throw badRequest("offerId or programId is required");
+		}
+
 		await requireCompanyAdmin(companyId, userId);
 
-		// Build where clause
-		const where: any = {};
-
 		if (offerId) {
-			where.offerId = offerId;
-		} else if (programId) {
-			// Get all offers for program
-			where.offer = {
-				programId,
-			};
+			await requireOfferForCompany(offerId, companyId);
+		}
+		if (programId) {
+			await requireProgramForCompany(programId, companyId);
 		}
 
 		const creatives = await prisma.creative.findMany({
-			where,
+			where: {
+				...(offerId ? { offerId } : {}),
+				offer: {
+					program: { companyId },
+					...(programId ? { programId } : {}),
+				},
+			},
 			include: {
 				offer: {
 					select: {
@@ -52,10 +55,6 @@ export async function GET(request: NextRequest) {
 		return NextResponse.json({ creatives });
 	} catch (error) {
 		console.error("Error fetching creatives:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-
