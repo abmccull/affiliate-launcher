@@ -87,7 +87,7 @@ npm run build                     # production build
 npx prisma studio                 # inspect local data
 ```
 
-`npm run lint` still points at `next lint`. This project is linted with Biome; ESLint is not configured. Prefer `npx biome check .` until `package.json` scripts are updated.
+`npm run lint` still points at `next lint`. This project is linted with Biome; ESLint is not configured. Prefer `npx biome check .` until `package.json` scripts are updated. GitHub Actions uses that Biome command.
 
 ## Application structure
 
@@ -155,7 +155,9 @@ Permissions the app expects:
 
 `.github/workflows/ci.yml` installs dependencies, runs Biome, typechecks, runs unit tests, and builds the app.
 
-`.github/workflows/deploy.yml` is an older workflow that also attempts Prisma migrations on `main`. Review it before relying on it. This repository's health pass did not run production migrations.
+`.github/workflows/deploy.yml` still contains a production migration job that runs only on pushes to `main`. Its pull-request check lints with Biome and builds with placeholder environment variables. This repository's health pass did not run production migrations.
+
+A production build can complete without `NEXT_PUBLIC_WHOP_APP_ID`. Dashboard and experience pages still need the real Whop credentials at runtime.
 
 ## Current limitations
 

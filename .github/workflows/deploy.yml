@@ -48,7 +48,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -58,7 +58,7 @@ jobs:
         run: npx prisma generate
 
       - name: Run linter
-        run: npm run lint
+        run: npx biome check .
 
       - name: Type check
         run: npx tsc --noEmit
@@ -66,7 +66,8 @@ jobs:
       - name: Build check
         run: npm run build
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          WHOP_API_KEY: ${{ secrets.WHOP_API_KEY }}
-          NEXT_PUBLIC_WHOP_APP_ID: ${{ secrets.NEXT_PUBLIC_WHOP_APP_ID }}
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/affiliate_launcher
+          WHOP_API_KEY: ci-placeholder-key
+          NEXT_PUBLIC_WHOP_APP_ID: app_ci_placeholder
+          WHOP_WEBHOOK_SECRET: ci-placeholder-webhook-secret
 
