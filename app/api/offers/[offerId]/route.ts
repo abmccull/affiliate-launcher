@@ -1,7 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { badRequest, jsonError, notFound } from "@/lib/http";
 import { notifyNewOffer } from "@/lib/notifications";
+import { prisma } from "@/lib/prisma";
+import { requireOfferForCompany } from "@/lib/scope";
+import {
+	parseOptionalDate,
+	validateCommissionRate,
+	validateOfferVisibility,
+} from "@/lib/validation";
+import { type NextRequest, NextResponse } from "next/server";
 
 interface RouteParams {
 	params: Promise<{
@@ -21,13 +28,9 @@ export async function GET(request: NextRequest, context: RouteParams) {
 		const companyId = searchParams.get("companyId");
 
 		if (!companyId) {
-			return NextResponse.json(
-				{ error: "companyId is required" },
-				{ status: 400 },
-			);
+			throw badRequest("companyId is required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
 
 		const offer = await prisma.offer.findUnique({
@@ -44,16 +47,13 @@ export async function GET(request: NextRequest, context: RouteParams) {
 		});
 
 		if (!offer || offer.program.companyId !== companyId) {
-			return NextResponse.json({ error: "Offer not found" }, { status: 404 });
+			throw notFound("Offer not found");
 		}
 
 		return NextResponse.json({ offer });
 	} catch (error) {
 		console.error("Error fetching offer:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
 
@@ -80,26 +80,30 @@ export async function PUT(request: NextRequest, context: RouteParams) {
 		} = body;
 
 		if (!companyId) {
-			return NextResponse.json(
-				{ error: "companyId is required" },
-				{ status: 400 },
-			);
+			throw badRequest("companyId is required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
+		const existingOffer = await requireOfferForCompany(offerId, companyId);
+		const wasPublished = existingOffer.isPublished;
 
-		// Verify offer belongs to company
-		const existingOffer = await prisma.offer.findUnique({
-			where: { id: offerId },
-			include: { program: true },
-		});
-
-		if (!existingOffer || existingOffer.program.companyId !== companyId) {
-			return NextResponse.json({ error: "Offer not found" }, { status: 404 });
+		if (visibility !== undefined) {
+			const parsedVisibility = validateOfferVisibility(visibility);
+			if (!parsedVisibility.ok) {
+				throw badRequest(parsedVisibility.error ?? "Invalid visibility");
+			}
 		}
 
-		const wasPublished = existingOffer.isPublished;
+		let parsedRate: number | null | undefined;
+		if (rateOverride === null || rateOverride === "") {
+			parsedRate = null;
+		} else if (rateOverride !== undefined) {
+			const rate = validateCommissionRate(rateOverride, "rateOverride");
+			if (!rate.ok || rate.value === undefined) {
+				throw badRequest(rate.error ?? "Invalid rateOverride");
+			}
+			parsedRate = rate.value;
+		}
 
 		const offer = await prisma.offer.update({
 			where: { id: offerId },
@@ -108,15 +112,14 @@ export async function PUT(request: NextRequest, context: RouteParams) {
 				description,
 				terms,
 				visibility,
-				startAt: startAt ? new Date(startAt) : undefined,
-				endAt: endAt ? new Date(endAt) : undefined,
-				rateOverride: rateOverride ? parseFloat(rateOverride) : null,
+				startAt: parseOptionalDate(startAt),
+				endAt: parseOptionalDate(endAt),
+				rateOverride: parsedRate,
 				isPublished,
 				experienceId,
 			},
 		});
 
-		// If newly published, send notification
 		if (isPublished && !wasPublished && experienceId) {
 			try {
 				await notifyNewOffer(experienceId, offer.name, offer.id);
@@ -127,23 +130,19 @@ export async function PUT(request: NextRequest, context: RouteParams) {
 				});
 			} catch (notifError) {
 				console.error("Error sending notification:", notifError);
-				// Don't fail the request if notification fails
 			}
 		}
 
 		return NextResponse.json({ offer });
 	} catch (error) {
 		console.error("Error updating offer:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
 
 /**
  * DELETE /api/offers/[offerId]?companyId={companyId}
- * Soft delete an offer
+ * Delete an offer
  */
 export async function DELETE(request: NextRequest, context: RouteParams) {
 	try {
@@ -153,26 +152,12 @@ export async function DELETE(request: NextRequest, context: RouteParams) {
 		const companyId = searchParams.get("companyId");
 
 		if (!companyId) {
-			return NextResponse.json(
-				{ error: "companyId is required" },
-				{ status: 400 },
-			);
+			throw badRequest("companyId is required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
+		await requireOfferForCompany(offerId, companyId);
 
-		// Verify offer belongs to company
-		const offer = await prisma.offer.findUnique({
-			where: { id: offerId },
-			include: { program: true },
-		});
-
-		if (!offer || offer.program.companyId !== companyId) {
-			return NextResponse.json({ error: "Offer not found" }, { status: 404 });
-		}
-
-		// Delete the offer (cascade will handle related records)
 		await prisma.offer.delete({
 			where: { id: offerId },
 		});
@@ -180,10 +165,6 @@ export async function DELETE(request: NextRequest, context: RouteParams) {
 		return NextResponse.json({ success: true });
 	} catch (error) {
 		console.error("Error deleting offer:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

@@ -1,8 +1,23 @@
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { whopSdk } from "@/lib/whop-sdk";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { badRequest, jsonError, notFound } from "@/lib/http";
 import { notifyPayoutIssued } from "@/lib/notifications";
+import {
+	buildPayoutIdempotenceKey,
+	evaluatePayoutEligibility,
+	isSupportedCurrency,
+} from "@/lib/payouts";
+import { prisma } from "@/lib/prisma";
+import { requireProgramForCompany } from "@/lib/scope";
+import { whopSdk } from "@/lib/whop-sdk";
+import { type NextRequest, NextResponse } from "next/server";
+
+interface PayoutResult {
+	affiliateId: string;
+	userId?: string;
+	amount?: number;
+	success: boolean;
+	error?: string;
+}
 
 /**
  * POST /api/payouts/process
@@ -20,106 +35,99 @@ export async function POST(request: NextRequest) {
 			currency = "usd",
 		} = body;
 
-		if (!companyId || !programId || !affiliateIds || affiliateIds.length === 0) {
-			return NextResponse.json(
-				{ error: "companyId, programId, and affiliateIds are required" },
-				{ status: 400 },
-			);
+		if (
+			!companyId ||
+			!programId ||
+			!Array.isArray(affiliateIds) ||
+			affiliateIds.length === 0
+		) {
+			throw badRequest("companyId, programId, and affiliateIds are required");
 		}
 
-		// Check admin access
+		if (typeof currency !== "string" || !isSupportedCurrency(currency)) {
+			throw badRequest("currency must be usd");
+		}
+
 		await requireCompanyAdmin(companyId, userId);
+		await requireProgramForCompany(programId, companyId);
 
-		// Verify program belongs to company
-		const program = await prisma.program.findUnique({
-			where: { id: programId },
-		});
-
-		if (!program || program.companyId !== companyId) {
-			return NextResponse.json({ error: "Program not found" }, { status: 404 });
-		}
-
-		// Get company ledger account
-		const ledgerAccount = await whopSdk.companies.getCompanyLedgerAccount({
+		const company = await whopSdk.companies.getCompanyLedgerAccount({
 			companyId,
 		});
 
-		if (!ledgerAccount.company?.ledgerAccount?.id) {
-			return NextResponse.json(
-				{ error: "Company ledger account not found" },
-				{ status: 400 },
-			);
+		if (!company?.ledgerAccount?.id) {
+			throw notFound("Company ledger account not found");
 		}
 
-		const results = [];
+		const ledgerAccountId = company.ledgerAccount.id;
+		const transferFee = company.ledgerAccount.transferFee ?? undefined;
+		const results: PayoutResult[] = [];
 		let successCount = 0;
 		let totalAmount = 0;
 
-		// Process each affiliate
 		for (const affiliateId of affiliateIds) {
+			if (typeof affiliateId !== "string") {
+				results.push({
+					affiliateId: String(affiliateId),
+					success: false,
+					error: "Invalid affiliate id",
+				});
+				continue;
+			}
+
 			try {
-				// Get affiliate and pending earnings
 				const affiliate = await prisma.affiliate.findUnique({
 					where: { id: affiliateId },
 					include: {
-						earningsEvents: {
-							where: { type: "conversion" },
-						},
+						earningsEvents: true,
 					},
 				});
 
-				if (!affiliate) {
+				const eligibility = evaluatePayoutEligibility(affiliate, programId);
+				if (!eligibility.ok || !affiliate) {
 					results.push({
 						affiliateId,
 						success: false,
-						error: "Affiliate not found",
+						error: eligibility.reason ?? "Affiliate is not eligible",
 					});
 					continue;
 				}
 
-				// Calculate pending amount
-				const pendingAmount = affiliate.earningsEvents.reduce(
-					(sum, e) => sum + e.amount,
-					0,
-				);
+				const payoutCount = affiliate.earningsEvents.filter(
+					(event) => event.type === "payout",
+				).length;
 
-				if (pendingAmount <= 0) {
-					results.push({
-						affiliateId,
-						success: false,
-						error: "No pending earnings",
-					});
-					continue;
-				}
-
-				// Pay user via Whop
 				await whopSdk.payments.payUser({
-					amount: pendingAmount,
-					currency,
+					amount: eligibility.pendingAmount,
+					currency: "usd",
 					destinationId: affiliate.userId,
-					ledgerAccountId: ledgerAccount.company.ledgerAccount.id,
-					transferFee: ledgerAccount.company.ledgerAccount.transferFee,
+					ledgerAccountId,
+					transferFee,
+					idempotenceKey: buildPayoutIdempotenceKey(
+						programId,
+						affiliate.id,
+						eligibility.pendingAmount,
+						payoutCount,
+					),
 				});
 
-				// Record payout event
 				await prisma.earningsEvent.create({
 					data: {
 						affiliateId,
 						type: "payout",
-						amount: pendingAmount,
-						currency,
-						sourceRef: `batch_${Date.now()}`,
+						amount: eligibility.pendingAmount,
+						currency: "usd",
+						sourceRef: `batch_${programId}_${affiliate.id}_${payoutCount + 1}`,
 					},
 				});
 
-				// Send notification
 				if (experienceId) {
 					try {
 						await notifyPayoutIssued(
 							experienceId,
 							affiliate.userId,
-							pendingAmount,
-							currency,
+							eligibility.pendingAmount,
+							"usd",
 						);
 					} catch (notifError) {
 						console.error("Notification error:", notifError);
@@ -129,30 +137,29 @@ export async function POST(request: NextRequest) {
 				results.push({
 					affiliateId,
 					userId: affiliate.userId,
-					amount: pendingAmount,
+					amount: eligibility.pendingAmount,
 					success: true,
 				});
 
 				successCount++;
-				totalAmount += pendingAmount;
+				totalAmount += eligibility.pendingAmount;
 			} catch (error) {
 				console.error(`Error processing payout for ${affiliateId}:`, error);
 				results.push({
 					affiliateId,
 					success: false,
-					error: error instanceof Error ? error.message : "Unknown error",
+					error: "Payout failed",
 				});
 			}
 		}
 
-		// Create payout batch record
 		const payoutBatch = await prisma.payoutBatch.create({
 			data: {
 				programId,
 				total: totalAmount,
 				count: successCount,
 				status: successCount === affiliateIds.length ? "completed" : "partial",
-				metadata: { results },
+				metadata: { results: JSON.parse(JSON.stringify(results)) },
 				processedAt: new Date(),
 			},
 		});
@@ -172,10 +179,6 @@ export async function POST(request: NextRequest) {
 		});
 	} catch (error) {
 		console.error("Error processing payouts:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

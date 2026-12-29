@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { badRequest, jsonError, notFound } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { type NextRequest, NextResponse } from "next/server";
 
 interface RouteParams {
 	params: Promise<{
@@ -20,16 +21,11 @@ export async function DELETE(request: NextRequest, context: RouteParams) {
 		const companyId = searchParams.get("companyId");
 
 		if (!companyId) {
-			return NextResponse.json(
-				{ error: "companyId is required" },
-				{ status: 400 },
-			);
+			throw badRequest("companyId is required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
 
-		// Verify creative belongs to company
 		const creative = await prisma.creative.findUnique({
 			where: { id: creativeId },
 			include: {
@@ -42,13 +38,9 @@ export async function DELETE(request: NextRequest, context: RouteParams) {
 		});
 
 		if (!creative || creative.offer.program.companyId !== companyId) {
-			return NextResponse.json(
-				{ error: "Creative not found" },
-				{ status: 404 },
-			);
+			throw notFound("Creative not found");
 		}
 
-		// Delete creative
 		await prisma.creative.delete({
 			where: { id: creativeId },
 		});
@@ -56,10 +48,6 @@ export async function DELETE(request: NextRequest, context: RouteParams) {
 		return NextResponse.json({ success: true });
 	} catch (error) {
 		console.error("Error deleting creative:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

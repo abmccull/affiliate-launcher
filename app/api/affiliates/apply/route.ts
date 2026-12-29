@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { requireExperienceAccess, verifyUserFromHeaders } from "@/lib/access";
+import { badRequest, jsonError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireExperienceAccess } from "@/lib/access";
+import { whopSdk } from "@/lib/whop-sdk";
+import { type NextRequest, NextResponse } from "next/server";
 
 /**
  * POST /api/affiliates/apply
@@ -13,28 +15,30 @@ export async function POST(request: NextRequest) {
 		const { programId, experienceId } = body;
 
 		if (!programId || !experienceId) {
-			return NextResponse.json(
-				{ error: "programId and experienceId are required" },
-				{ status: 400 },
-			);
+			throw badRequest("programId and experienceId are required");
 		}
 
-		// Check user has access to the experience
 		await requireExperienceAccess(experienceId, userId);
 
-		// Verify program exists and is active
 		const program = await prisma.program.findUnique({
 			where: { id: programId },
 		});
 
 		if (!program || program.status !== "active") {
-			return NextResponse.json(
-				{ error: "Program not found or inactive" },
-				{ status: 400 },
-			);
+			throw badRequest("Program not found or inactive");
 		}
 
-		// Check if already applied
+		const experience = await whopSdk.experiences.getExperience({
+			experienceId,
+		});
+
+		if (
+			!experience?.company?.id ||
+			experience.company.id !== program.companyId
+		) {
+			throw badRequest("Experience does not belong to this program");
+		}
+
 		const existing = await prisma.affiliate.findUnique({
 			where: {
 				programId_userId: {
@@ -54,7 +58,6 @@ export async function POST(request: NextRequest) {
 			);
 		}
 
-		// Create application
 		const affiliate = await prisma.affiliate.create({
 			data: {
 				programId,
@@ -72,10 +75,6 @@ export async function POST(request: NextRequest) {
 		return NextResponse.json({ affiliate }, { status: 201 });
 	} catch (error) {
 		console.error("Error applying as affiliate:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

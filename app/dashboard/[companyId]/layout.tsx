@@ -9,8 +9,16 @@ export default function DashboardLayout({
 }) {
 	return (
 		<div className="flex min-h-screen bg-gray-50 dark:bg-gray-900">
-			{/* Sidebar Navigation */}
-			<nav className="w-64 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 flex-shrink-0">
+			<a
+				href="#dashboard-main"
+				className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-white focus:px-3 focus:py-2"
+			>
+				Skip to content
+			</a>
+			<nav
+				aria-label="Dashboard"
+				className="w-64 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 flex-shrink-0"
+			>
 				<div className="p-6">
 					<h2 className="text-xl font-bold text-gray-900 dark:text-white mb-6">
 						Affiliate Manager
@@ -19,8 +27,9 @@ export default function DashboardLayout({
 				</div>
 			</nav>
 
-			{/* Main Content */}
-			<main className="flex-1 overflow-auto">{children}</main>
+			<main id="dashboard-main" className="flex-1 overflow-auto">
+				{children}
+			</main>
 		</div>
 	);
 }
@@ -70,7 +79,9 @@ async function DashboardNav({
 						href={item.href}
 						className="flex items-center gap-3 px-4 py-3 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition"
 					>
-						<span className="text-xl">{item.icon}</span>
+						<span className="text-xl" aria-hidden="true">
+							{item.icon}
+						</span>
 						<span className="font-medium">{item.label}</span>
 					</Link>
 				</li>
@@ -78,4 +89,3 @@ async function DashboardNav({
 		</ul>
 	);
 }
-

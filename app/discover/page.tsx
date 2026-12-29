@@ -1,6 +1,6 @@
 export default function DiscoverPage() {
 	return (
-		<div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50">
+		<main className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50">
 			<div className="max-w-6xl mx-auto px-4 py-16">
 				{/* Hero Section */}
 				<div className="text-center mb-16">
@@ -11,7 +11,9 @@ export default function DiscoverPage() {
 						Launch Your Affiliate Program in Under 10 Minutes
 					</p>
 					<p className="text-lg text-gray-600 max-w-3xl mx-auto mb-8">
-						The complete affiliate management solution for Whop creators. Recruit partners, track performance, and automate payouts - all from one powerful dashboard.
+						The complete affiliate management solution for Whop creators.
+						Recruit partners, track performance, and automate payouts - all from
+						one powerful dashboard.
 					</p>
 					<a
 						href="#install"
@@ -33,7 +35,8 @@ export default function DiscoverPage() {
 								Custom Offers
 							</h3>
 							<p className="text-gray-600">
-								Create public, invite-only, or private offers with custom commission rates and terms.
+								Create public, invite-only, or private offers with custom
+								commission rates and terms.
 							</p>
 						</div>
 
@@ -43,7 +46,8 @@ export default function DiscoverPage() {
 								Affiliate Management
 							</h3>
 							<p className="text-gray-600">
-								Approve applications, set custom rates, and manage tiers all from your dashboard.
+								Approve applications, set custom rates, and manage tiers all
+								from your dashboard.
 							</p>
 						</div>
 
@@ -53,7 +57,8 @@ export default function DiscoverPage() {
 								Creative Assets
 							</h3>
 							<p className="text-gray-600">
-								Upload banners, images, and promotional materials for your affiliates to use.
+								Upload banners, images, and promotional materials for your
+								affiliates to use.
 							</p>
 						</div>
 
@@ -63,7 +68,8 @@ export default function DiscoverPage() {
 								Earnings Tracking
 							</h3>
 							<p className="text-gray-600">
-								Real-time tracking of clicks, conversions, and commissions for every affiliate.
+								Real-time tracking of clicks, conversions, and commissions for
+								every affiliate.
 							</p>
 						</div>
 
@@ -73,7 +79,8 @@ export default function DiscoverPage() {
 								One-Click Payouts
 							</h3>
 							<p className="text-gray-600">
-								Process batch payouts to multiple affiliates instantly using Whop's payment system.
+								Process batch payouts to multiple affiliates instantly using
+								Whop's payment system.
 							</p>
 						</div>
 
@@ -83,7 +90,8 @@ export default function DiscoverPage() {
 								Push Notifications
 							</h3>
 							<p className="text-gray-600">
-								Auto-notify affiliates about new offers, creatives, and payouts with deep links.
+								Auto-notify affiliates about new offers, creatives, and payouts
+								with deep links.
 							</p>
 						</div>
 					</div>
@@ -101,12 +109,14 @@ export default function DiscoverPage() {
 						<div className="bg-gradient-to-br from-blue-600 to-blue-700 rounded-2xl p-10 shadow-2xl border-2 border-blue-500">
 							<div className="text-center mb-8">
 								<h3 className="text-3xl font-bold text-white mb-2">Pro Plan</h3>
-								<p className="text-blue-100 mb-6">Everything you need to grow</p>
+								<p className="text-blue-100 mb-6">
+									Everything you need to grow
+								</p>
 								<div className="text-6xl font-bold text-white mb-2">$29</div>
 								<div className="text-blue-100 text-lg">per month</div>
-							<div className="mt-4 inline-block bg-blue-800 text-blue-100 px-4 py-2 rounded-lg text-sm font-semibold">
-								7-Day Free Trial
-							</div>
+								<div className="mt-4 inline-block bg-blue-800 text-blue-100 px-4 py-2 rounded-lg text-sm font-semibold">
+									7-Day Free Trial
+								</div>
 							</div>
 							<ul className="space-y-4 text-white mb-8">
 								<li className="flex items-start">
@@ -131,11 +141,15 @@ export default function DiscoverPage() {
 								</li>
 								<li className="flex items-start">
 									<span className="text-2xl mr-3">✓</span>
-									<span className="text-lg">Push Notifications with Deep Links</span>
+									<span className="text-lg">
+										Push Notifications with Deep Links
+									</span>
 								</li>
 								<li className="flex items-start">
 									<span className="text-2xl mr-3">✓</span>
-									<span className="text-lg">Complete Earnings & Payout History</span>
+									<span className="text-lg">
+										Complete Earnings & Payout History
+									</span>
 								</li>
 								<li className="flex items-start">
 									<span className="text-2xl mr-3">✓</span>
@@ -150,18 +164,24 @@ export default function DiscoverPage() {
 				</div>
 
 				{/* CTA Section */}
-				<div className="bg-gradient-to-r from-blue-600 to-purple-600 rounded-2xl p-12 text-center text-white shadow-xl" id="install">
+				<div
+					className="bg-gradient-to-r from-blue-600 to-purple-600 rounded-2xl p-12 text-center text-white shadow-xl"
+					id="install"
+				>
 					<h2 className="text-4xl font-bold mb-4">
 						Ready to Grow with Affiliates?
 					</h2>
 					<p className="text-xl mb-8 opacity-90">
-						Join creators already scaling their Whop communities with affiliate partnerships.
+						Install the app in your Whop company to start recruiting partners.
 					</p>
-					<button className="bg-white text-blue-600 font-bold py-4 px-8 rounded-lg text-lg hover:bg-gray-100 transition shadow-lg">
-						Install Affiliate Launcher
-					</button>
+					<a
+						href="https://whop.com/dashboard/developer/"
+						className="inline-block bg-white text-blue-600 font-bold py-4 px-8 rounded-lg text-lg hover:bg-gray-100 transition shadow-lg"
+					>
+						Open Whop Developer Dashboard
+					</a>
 				</div>
 			</div>
-		</div>
+		</main>
 	);
 }

@@ -1,8 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { whopSdk } from "@/lib/whop-sdk";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { badRequest, jsonError, notFound } from "@/lib/http";
 import { notifyNewCreative } from "@/lib/notifications";
+import { prisma } from "@/lib/prisma";
+import { validateCreativeType, validateNonEmptyString } from "@/lib/validation";
+import { whopSdk } from "@/lib/whop-sdk";
+import { type NextRequest, NextResponse } from "next/server";
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 /**
  * POST /api/creatives/upload
@@ -13,54 +17,66 @@ export async function POST(request: NextRequest) {
 		const { userId } = await verifyUserFromHeaders(request.headers);
 		const formData = await request.formData();
 
-		const file = formData.get("file") as File;
-		const offerId = formData.get("offerId") as string;
-		const companyId = formData.get("companyId") as string;
-		const experienceId = formData.get("experienceId") as string | null;
-		const title = formData.get("title") as string;
-		const notes = formData.get("notes") as string | null;
-		const type = formData.get("type") as string;
+		const file = formData.get("file");
+		const offerId = formData.get("offerId");
+		const companyId = formData.get("companyId");
+		const experienceId = formData.get("experienceId");
+		const title = formData.get("title");
+		const notes = formData.get("notes");
+		const type = formData.get("type");
 
-		if (!file || !offerId || !companyId || !title || !type) {
-			return NextResponse.json(
-				{ error: "file, offerId, companyId, title, and type are required" },
-				{ status: 400 },
+		if (
+			!(file instanceof File) ||
+			typeof offerId !== "string" ||
+			typeof companyId !== "string"
+		) {
+			throw badRequest(
+				"file, offerId, companyId, title, and type are required",
 			);
 		}
 
-		// Check admin access
+		const parsedTitle = validateNonEmptyString(title, "title", 200);
+		const parsedType = validateCreativeType(type);
+		if (!parsedTitle.ok || !parsedTitle.value) {
+			throw badRequest(parsedTitle.error ?? "title is required");
+		}
+		if (!parsedType.ok || !parsedType.value) {
+			throw badRequest(parsedType.error ?? "Invalid type");
+		}
+
+		if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
+			throw badRequest("file must be between 1 byte and 10 MB");
+		}
+
 		await requireCompanyAdmin(companyId, userId);
 
-		// Verify offer belongs to company
 		const offer = await prisma.offer.findUnique({
 			where: { id: offerId },
 			include: { program: true },
 		});
 
 		if (!offer || offer.program.companyId !== companyId) {
-			return NextResponse.json({ error: "Offer not found" }, { status: 404 });
+			throw notFound("Offer not found");
 		}
 
-		// Upload file to Whop
 		const uploadResponse = await whopSdk.attachments.uploadAttachment({
 			file: new File([await file.arrayBuffer()], file.name, {
 				type: file.type,
 			}),
-			record: "forum_post", // Using forum_post as a generic record type
+			record: "forum_post",
 		});
 
 		if (!uploadResponse.directUploadId || !uploadResponse.attachment?.source) {
 			throw new Error("Failed to upload file to Whop");
 		}
 
-		// Save creative metadata to database
 		const creative = await prisma.creative.create({
 			data: {
 				offerId,
-				type,
+				type: parsedType.value,
 				url: uploadResponse.attachment.source.url,
-				title,
-				notes,
+				title: parsedTitle.value,
+				notes: typeof notes === "string" ? notes : null,
 				metadata: {
 					directUploadId: uploadResponse.directUploadId,
 					fileName: file.name,
@@ -70,10 +86,9 @@ export async function POST(request: NextRequest) {
 			},
 		});
 
-		// Send notification to affiliates if experienceId provided
-		if (experienceId) {
+		if (typeof experienceId === "string" && experienceId) {
 			try {
-				await notifyNewCreative(experienceId, title);
+				await notifyNewCreative(experienceId, parsedTitle.value);
 			} catch (notifError) {
 				console.error("Error sending notification:", notifError);
 			}
@@ -82,16 +97,13 @@ export async function POST(request: NextRequest) {
 		console.log("[TELEMETRY] creative_uploaded", {
 			creativeId: creative.id,
 			offerId,
-			type,
+			type: parsedType.value,
+			userId,
 		});
 
 		return NextResponse.json({ creative }, { status: 201 });
 	} catch (error) {
 		console.error("Error uploading creative:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { badRequest, jsonError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { requireProgramForCompany } from "@/lib/scope";
+import { type NextRequest, NextResponse } from "next/server";
 
 /**
  * GET /api/affiliates?programId={programId}&companyId={companyId}&status={status}
@@ -15,22 +17,17 @@ export async function GET(request: NextRequest) {
 		const status = searchParams.get("status");
 
 		if (!programId || !companyId) {
-			return NextResponse.json(
-				{ error: "programId and companyId are required" },
-				{ status: 400 },
-			);
+			throw badRequest("programId and companyId are required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
-
-		const where: any = { programId };
-		if (status) {
-			where.status = status;
-		}
+		await requireProgramForCompany(programId, companyId);
 
 		const affiliates = await prisma.affiliate.findMany({
-			where,
+			where: {
+				programId,
+				...(status ? { status } : {}),
+			},
 			include: {
 				_count: {
 					select: {
@@ -44,10 +41,6 @@ export async function GET(request: NextRequest) {
 		return NextResponse.json({ affiliates });
 	} catch (error) {
 		console.error("Error fetching affiliates:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

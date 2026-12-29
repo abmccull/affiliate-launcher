@@ -1,3 +1,4 @@
+import { forbidden, unauthorized } from "./errors";
 import { whopSdk } from "./whop-sdk";
 
 /**
@@ -80,11 +81,14 @@ export async function verifyUserFromHeaders(
 	try {
 		const result = await whopSdk.verifyUserToken(headers);
 		if (!result.userId) {
-			throw new Error("No userId found in token");
+			throw unauthorized("Unauthorized: Invalid user token");
 		}
 		return { userId: result.userId };
 	} catch (error) {
-		throw new Error("Unauthorized: Invalid user token");
+		if (error instanceof Error && error.message.startsWith("Unauthorized")) {
+			throw error;
+		}
+		throw unauthorized("Unauthorized: Invalid user token");
 	}
 }
 
@@ -98,7 +102,7 @@ export async function requireCompanyAdmin(
 	const access = await checkCompanyAccess(companyId, userId);
 
 	if (!access.hasAccess || access.accessLevel !== "admin") {
-		throw new Error("Forbidden: Company admin access required");
+		throw forbidden("Forbidden: Company admin access required");
 	}
 }
 
@@ -112,7 +116,7 @@ export async function requireExperienceAccess(
 	const access = await checkExperienceAccess(experienceId, userId);
 
 	if (!access.hasAccess) {
-		throw new Error("Forbidden: Experience access required");
+		throw forbidden("Forbidden: Experience access required");
 	}
 }
 
@@ -134,4 +138,3 @@ export async function checkAccessPassAccess(
 		return false;
 	}
 }
-

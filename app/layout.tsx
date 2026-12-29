@@ -14,8 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-	title: "Whop App",
-	description: "My Whop App",
+	title: "Affiliate Launcher",
+	description:
+		"Affiliate program management for Whop creators: offers, applications, creatives, earnings, and payouts.",
 };
 
 export default function RootLayout({

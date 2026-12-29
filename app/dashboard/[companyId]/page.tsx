@@ -1,7 +1,7 @@
-import { whopSdk } from "@/lib/whop-sdk";
+import { calculatePendingAmount } from "@/lib/earnings";
 import { prisma } from "@/lib/prisma";
+import { whopSdk } from "@/lib/whop-sdk";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
 import { ProgramSetupForm } from "./program-setup-form";
 
 export default async function DashboardPage({
@@ -26,7 +26,10 @@ export default async function DashboardPage({
 					<h1 className="text-2xl font-bold text-red-600 mb-4">
 						Access Denied
 					</h1>
-					<p>You need admin access to this company to manage the affiliate program.</p>
+					<p>
+						You need admin access to this company to manage the affiliate
+						program.
+					</p>
 				</div>
 			</div>
 		);
@@ -34,7 +37,6 @@ export default async function DashboardPage({
 
 	// Get company and user details
 	const company = await whopSdk.companies.getCompany({ companyId });
-	const user = await whopSdk.users.getUser({ userId });
 
 	// Get existing program or null
 	const program = await prisma.program.findUnique({
@@ -60,12 +62,11 @@ export default async function DashboardPage({
 			where: { programId: program.id, status: "pending" },
 		});
 
-		const pendingEarnings = await prisma.earningsEvent.aggregate({
+		const earningsEvents = await prisma.earningsEvent.findMany({
 			where: {
 				affiliate: { programId: program.id },
-				type: "conversion",
 			},
-			_sum: { amount: true },
+			select: { type: true, amount: true },
 		});
 
 		stats = {
@@ -73,7 +74,7 @@ export default async function DashboardPage({
 			totalAffiliates: program._count.affiliates,
 			activeAffiliates,
 			pendingAffiliates,
-			pendingEarnings: pendingEarnings._sum.amount ?? 0,
+			pendingEarnings: calculatePendingAmount(earningsEvents),
 		};
 	}
 
@@ -183,10 +184,7 @@ export default async function DashboardPage({
 					<h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-6">
 						{program ? "Program Settings" : "Setup Your Affiliate Program"}
 					</h2>
-					<ProgramSetupForm
-						companyId={companyId}
-						existingProgram={program}
-					/>
+					<ProgramSetupForm companyId={companyId} existingProgram={program} />
 				</div>
 			</div>
 		</div>

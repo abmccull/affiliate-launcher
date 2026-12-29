@@ -133,7 +133,7 @@ export async function notifyPayoutIssued(
 	experienceId: string,
 	userId: string,
 	amount: number,
-	currency: string = "USD",
+	currency = "USD",
 ): Promise<void> {
 	await notifySpecificUsers(experienceId, [userId], {
 		title: "Payout Processed! 💰",
@@ -153,9 +153,7 @@ export async function notifyApplicationStatus(
 ): Promise<void> {
 	await notifySpecificUsers(experienceId, [userId], {
 		title:
-			status === "approved"
-				? "Application Approved! ✅"
-				: "Application Update",
+			status === "approved" ? "Application Approved! ✅" : "Application Update",
 		content:
 			status === "approved"
 				? "Your affiliate application has been approved. Start promoting now!"
@@ -164,4 +162,3 @@ export async function notifyApplicationStatus(
 		isMention: true,
 	});
 }
-

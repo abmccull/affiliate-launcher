@@ -1,6 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { requireCompanyAdmin, verifyUserFromHeaders } from "@/lib/access";
+import { summarizeEarnings } from "@/lib/earnings";
+import { badRequest, jsonError, notFound } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireCompanyAdmin } from "@/lib/access";
+import { parseOptionalDate, validateCommissionRate } from "@/lib/validation";
+import { type NextRequest, NextResponse } from "next/server";
 
 interface RouteParams {
 	params: Promise<{
@@ -20,13 +23,9 @@ export async function GET(request: NextRequest, context: RouteParams) {
 		const companyId = searchParams.get("companyId");
 
 		if (!companyId) {
-			return NextResponse.json(
-				{ error: "companyId is required" },
-				{ status: 400 },
-			);
+			throw badRequest("companyId is required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
 
 		const affiliate = await prisma.affiliate.findUnique({
@@ -46,29 +45,15 @@ export async function GET(request: NextRequest, context: RouteParams) {
 		});
 
 		if (!affiliate || affiliate.program.companyId !== companyId) {
-			return NextResponse.json(
-				{ error: "Affiliate not found" },
-				{ status: 404 },
-			);
+			throw notFound("Affiliate not found");
 		}
 
-		// Calculate earnings summary
-		const earningsSummary = await prisma.earningsEvent.groupBy({
-			by: ["type"],
-			where: { affiliateId },
-			_sum: {
-				amount: true,
-			},
-			_count: true,
-		});
+		const earningsSummary = summarizeEarnings(affiliate.earningsEvents);
 
 		return NextResponse.json({ affiliate, earningsSummary });
 	} catch (error) {
 		console.error("Error fetching affiliate:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
 
@@ -84,44 +69,43 @@ export async function PUT(request: NextRequest, context: RouteParams) {
 		const { companyId, customRate, tier, rateExpiry } = body;
 
 		if (!companyId) {
-			return NextResponse.json(
-				{ error: "companyId is required" },
-				{ status: 400 },
-			);
+			throw badRequest("companyId is required");
 		}
 
-		// Check admin access
 		await requireCompanyAdmin(companyId, userId);
 
-		// Verify affiliate belongs to company
 		const existing = await prisma.affiliate.findUnique({
 			where: { id: affiliateId },
 			include: { program: true },
 		});
 
 		if (!existing || existing.program.companyId !== companyId) {
-			return NextResponse.json(
-				{ error: "Affiliate not found" },
-				{ status: 404 },
-			);
+			throw notFound("Affiliate not found");
+		}
+
+		let parsedRate: number | null | undefined;
+		if (customRate === null || customRate === "") {
+			parsedRate = null;
+		} else if (customRate !== undefined) {
+			const rate = validateCommissionRate(customRate, "customRate");
+			if (!rate.ok || rate.value === undefined) {
+				throw badRequest(rate.error ?? "Invalid customRate");
+			}
+			parsedRate = rate.value;
 		}
 
 		const affiliate = await prisma.affiliate.update({
 			where: { id: affiliateId },
 			data: {
-				customRate: customRate ? parseFloat(customRate) : undefined,
+				customRate: parsedRate,
 				tier,
-				rateExpiry: rateExpiry ? new Date(rateExpiry) : undefined,
+				rateExpiry: parseOptionalDate(rateExpiry),
 			},
 		});
 
 		return NextResponse.json({ affiliate });
 	} catch (error) {
 		console.error("Error updating affiliate:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

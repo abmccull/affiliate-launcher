@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { requireExperienceAccess, verifyUserFromHeaders } from "@/lib/access";
+import { summarizeEarnings } from "@/lib/earnings";
+import { badRequest, jsonError, notFound } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { verifyUserFromHeaders, requireExperienceAccess } from "@/lib/access";
+import { type NextRequest, NextResponse } from "next/server";
 
 /**
  * GET /api/affiliates/me/earnings?programId={programId}&experienceId={experienceId}
@@ -14,16 +16,11 @@ export async function GET(request: NextRequest) {
 		const experienceId = searchParams.get("experienceId");
 
 		if (!programId || !experienceId) {
-			return NextResponse.json(
-				{ error: "programId and experienceId are required" },
-				{ status: 400 },
-			);
+			throw badRequest("programId and experienceId are required");
 		}
 
-		// Check experience access
 		await requireExperienceAccess(experienceId, userId);
 
-		// Find affiliate record
 		const affiliate = await prisma.affiliate.findUnique({
 			where: {
 				programId_userId: {
@@ -40,32 +37,17 @@ export async function GET(request: NextRequest) {
 		});
 
 		if (!affiliate) {
-			return NextResponse.json(
-				{ error: "No affiliate record found" },
-				{ status: 404 },
-			);
+			throw notFound("No affiliate record found");
 		}
 
-		// Calculate earnings breakdown
-		const clicks = affiliate.earningsEvents.filter(
-			(e) => e.type === "click",
-		).length;
-		const conversions = affiliate.earningsEvents.filter(
-			(e) => e.type === "conversion",
-		);
-		const payouts = affiliate.earningsEvents.filter((e) => e.type === "payout");
-
-		const pendingAmount = conversions.reduce((sum, e) => sum + e.amount, 0);
-		const paidAmount = payouts.reduce((sum, e) => sum + e.amount, 0);
-
+		const totals = summarizeEarnings(affiliate.earningsEvents);
 		const summary = {
-			clicks,
-			conversionsCount: conversions.length,
-			pendingAmount,
-			paidAmount,
-			totalEarned: pendingAmount + paidAmount,
-			commissionRate:
-				affiliate.customRate ?? affiliate.program.defaultRate,
+			clicks: totals.clicks,
+			conversionsCount: totals.conversionsCount,
+			pendingAmount: totals.pendingAmount,
+			paidAmount: totals.paidAmount,
+			totalEarned: totals.totalEarned,
+			commissionRate: affiliate.customRate ?? affiliate.program.defaultRate,
 			tier: affiliate.tier,
 			status: affiliate.status,
 		};
@@ -76,10 +58,6 @@ export async function GET(request: NextRequest) {
 		});
 	} catch (error) {
 		console.error("Error fetching affiliate earnings:", error);
-		const message =
-			error instanceof Error ? error.message : "Internal server error";
-		const status = message.includes("Forbidden") ? 403 : 500;
-		return NextResponse.json({ error: message }, { status });
+		return jsonError(error);
 	}
 }
-

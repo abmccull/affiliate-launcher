@@ -1,8 +1,11 @@
-import { whopSdk } from "@/lib/whop-sdk";
+import { buildAffiliateLink } from "@/lib/affiliate-link";
+import { summarizeEarnings } from "@/lib/earnings";
 import { prisma } from "@/lib/prisma";
+import { whopSdk } from "@/lib/whop-sdk";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { ApplyButton } from "./apply-button";
+import { CopyAffiliateLink } from "./copy-affiliate-link";
 
 export default async function ExperiencePage({
 	params,
@@ -26,14 +29,15 @@ export default async function ExperiencePage({
 					<h1 className="text-2xl font-bold text-red-600 mb-4">
 						Access Denied
 					</h1>
-					<p>You need access to this experience to view the affiliate program.</p>
+					<p>
+						You need access to this experience to view the affiliate program.
+					</p>
 				</div>
 			</div>
 		);
 	}
 
 	const experience = await whopSdk.experiences.getExperience({ experienceId });
-	const user = await whopSdk.users.getUser({ userId });
 
 	// Get program for this experience's company
 	const program = await prisma.program.findUnique({
@@ -72,15 +76,12 @@ export default async function ExperiencePage({
 			where: { affiliateId: affiliate.id },
 		});
 
-		const clicks = earningsEvents.filter((e) => e.type === "click").length;
-		const conversions = earningsEvents.filter((e) => e.type === "conversion");
-		const payouts = earningsEvents.filter((e) => e.type === "payout");
-
+		const totals = summarizeEarnings(earningsEvents);
 		stats = {
-			clicks,
-			conversions: conversions.length,
-			pendingEarnings: conversions.reduce((sum, e) => sum + e.amount, 0),
-			paidEarnings: payouts.reduce((sum, e) => sum + e.amount, 0),
+			clicks: totals.clicks,
+			conversions: totals.conversionsCount,
+			pendingEarnings: totals.pendingAmount,
+			paidEarnings: totals.paidAmount,
 		};
 	}
 
@@ -117,10 +118,7 @@ export default async function ExperiencePage({
 							Earn <strong>{program.defaultRate}%</strong> commission on all
 							referrals. Apply now to get started!
 						</p>
-						<ApplyButton
-							programId={program.id}
-							experienceId={experienceId}
-						/>
+						<ApplyButton programId={program.id} experienceId={experienceId} />
 					</div>
 				)}
 
@@ -130,8 +128,8 @@ export default async function ExperiencePage({
 							Application Pending
 						</h2>
 						<p className="text-yellow-800 dark:text-yellow-300">
-							Your affiliate application is under review. You'll be notified once
-							it's approved!
+							Your affiliate application is under review. You'll be notified
+							once it's approved!
 						</p>
 					</div>
 				)}
@@ -216,29 +214,12 @@ export default async function ExperiencePage({
 							<h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
 								Your Affiliate Link
 							</h2>
-							<div className="flex gap-2">
-								<input
-									type="text"
-									value={`${experience.company.vanityUrl}?affiliate=${userId}`}
-									readOnly
-									className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-700 dark:text-white"
-								/>
-								<button
-									onClick={() =>
-										navigator.clipboard.writeText(
-											`${experience.company.vanityUrl}?affiliate=${userId}`,
-										)
-									}
-									className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-semibold transition"
-								>
-									Copy
-								</button>
-							</div>
+							<CopyAffiliateLink
+								href={buildAffiliateLink(experience.company.route, userId)}
+							/>
 							<p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
 								Your commission rate:{" "}
-								<strong>
-									{affiliate.customRate ?? program.defaultRate}%
-								</strong>{" "}
+								<strong>{affiliate.customRate ?? program.defaultRate}%</strong>{" "}
 								{affiliate.tier && `(${affiliate.tier} tier)`}
 							</p>
 						</div>
@@ -273,8 +254,7 @@ export default async function ExperiencePage({
 										</span>
 										{offer.startAt && (
 											<span className="text-gray-500">
-												Starts:{" "}
-												{new Date(offer.startAt).toLocaleDateString()}
+												Starts: {new Date(offer.startAt).toLocaleDateString()}
 											</span>
 										)}
 									</div>
